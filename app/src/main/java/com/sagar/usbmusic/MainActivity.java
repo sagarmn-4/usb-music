@@ -5,7 +5,12 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.content.ActivityNotFoundException;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.widget.Toast;
 import android.view.KeyEvent;
 
 /**
@@ -14,6 +19,8 @@ import android.view.KeyEvent;
  */
 public class MainActivity extends Activity {
     private TvBrowse browse;
+    private boolean askedAllFiles;
+    private boolean wasManager;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -24,11 +31,36 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{audioPermission()}, 1);
         } else {
             startMusicService(false);
+            askAllFilesAccess();
+        }
+    }
+
+    private boolean isManager() {
+        return Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager();
+    }
+
+    /** Without all-files access the USB drive cannot be scanned; open the system screen once per launch. */
+    private void askAllFilesAccess() {
+        wasManager = isManager();
+        if (wasManager || askedAllFiles) return;
+        askedAllFiles = true;
+        Toast.makeText(this, "Allow \"All files access\" for USB Music, then press Back", Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (ActivityNotFoundException e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            } catch (ActivityNotFoundException e2) {
+                Toast.makeText(this, "Run: adb shell appops set " + getPackageName()
+                        + " MANAGE_EXTERNAL_STORAGE allow", Toast.LENGTH_LONG).show();
+            }
         }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         startMusicService(true);
+        askAllFilesAccess();
     }
 
     private static String audioPermission() {
@@ -46,6 +78,10 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         browse.start();
+        if (!wasManager && isManager()) {
+            wasManager = true;
+            startMusicService(true);
+        }
     }
 
     @Override protected void onPause() {
