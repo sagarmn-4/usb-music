@@ -35,7 +35,7 @@ final class LibraryScanner {
         queryMediaStore(ctx, out, log);
         if (out.isEmpty()) {
             log.append("MediaStore found nothing, trying a file scan\n");
-            scanFiles(out, log);
+            scanFiles(ctx, out, log);
         }
         Collections.sort(out, new Comparator<Track>() {
             @Override public int compare(Track a, Track b) {
@@ -47,11 +47,17 @@ final class LibraryScanner {
         return out;
     }
 
-    private static void scanFiles(List<Track> out, StringBuilder log) {
+    private static void scanFiles(Context ctx, List<Track> out, StringBuilder log) {
         File[] volumes = new File("/storage").listFiles();
         if (volumes == null) {
-            log.append("/storage cannot be listed\n");
-            return;
+            volumes = volumeDirs(ctx, log);
+            if (volumes.length == 0) {
+                boolean mgr = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager();
+                log.append("/storage cannot be listed; all-files access is ")
+                        .append(mgr ? "ON" : "OFF (run: adb shell appops set com.sagar.usbmusic MANAGE_EXTERNAL_STORAGE allow)")
+                        .append('\n');
+                return;
+            }
         }
         MediaMetadataRetriever mmr = new MediaMetadataRetriever();
         try {
@@ -69,6 +75,23 @@ final class LibraryScanner {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    /** Removable volume folders from StorageManager, for when /storage itself cannot be listed. */
+    private static File[] volumeDirs(Context ctx, StringBuilder log) {
+        List<File> dirs = new ArrayList<>();
+        try {
+            android.os.storage.StorageManager sm = ctx.getSystemService(android.os.storage.StorageManager.class);
+            if (sm != null && Build.VERSION.SDK_INT >= 30) {
+                for (android.os.storage.StorageVolume v : sm.getStorageVolumes()) {
+                    if (v.isPrimary() || v.getDirectory() == null) continue;
+                    dirs.add(v.getDirectory());
+                }
+            }
+        } catch (Exception e) {
+            log.append("StorageManager failed: ").append(e).append('\n');
+        }
+        return dirs.toArray(new File[0]);
     }
 
     private static void walk(MediaMetadataRetriever mmr, File root, File dir, int depth,
